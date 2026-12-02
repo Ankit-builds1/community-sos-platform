@@ -54,6 +54,16 @@ jobs:
       - name: Build first-aid vector index
         run: python manage.py build_firstaid_index
 
+      - name: Verify PostgreSQL guide retrieval against NumPy
+        env:
+          FIRSTAID_VECTOR_BACKEND: pgvector
+        run: |
+          python manage.py build_firstaid_index
+          python manage.py check_firstaid_backends
+
+      - name: Test standalone SOAP catalog
+        run: python -m unittest discover -s examples/soap_catalog -v
+
       - name: Run tests
         run: python manage.py test --verbosity 2
 
