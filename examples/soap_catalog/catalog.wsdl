@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:s="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:x="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:community-sos:catalog" targetNamespace="urn:community-sos:catalog">
+  <types><x:schema targetNamespace="urn:community-sos:catalog">
+    <x:element name="GetGuideTitle" type="x:string"/>
+    <x:element name="GetGuideTitleResponse" type="x:string"/>
+  </x:schema></types>
+  <message name="Request"><part name="body" element="t:GetGuideTitle"/></message>
+  <message name="Response"><part name="body" element="t:GetGuideTitleResponse"/></message>
+  <portType name="CatalogPort"><operation name="GetGuideTitle"><input message="t:Request"/><output message="t:Response"/></operation></portType>
+  <binding name="CatalogBinding" type="t:CatalogPort"><s:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="GetGuideTitle"><s:operation soapAction="urn:community-sos:catalog/GetGuideTitle"/>
+      <input><s:body use="literal"/></input><output><s:body use="literal"/></output>
+    </operation>
+  </binding>
+  <service name="GuideCatalog"><port name="Catalog" binding="t:CatalogBinding"><s:address location="http://127.0.0.1:8765/catalog"/></port></service>
+</definitions>

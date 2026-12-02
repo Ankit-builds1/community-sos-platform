@@ -4,9 +4,10 @@
 - Parent-document ("small-to-big") retrieval: we SEARCH small pieces of each guide
   (its "Covers" line and each section, plus the whole guide), score each guide by its
   best-matching piece, and RETURN the whole guide so the LLM gets full context.
-- Stored as .npy + .json; can move to pgvector when we switch to PostgreSQL.
+- Select the local NumPy index or a PostgreSQL pgvector store via FIRSTAID_VECTOR_BACKEND.
 """
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -23,8 +24,6 @@ _index = None  # (piece_vectors, piece_to_doc, docs)
 def get_embedder():
     global _embedder
     if _embedder is None:
-        import os
-
         from fastembed import TextEmbedding  # imported lazily: slow first load
         # In Docker the model cache lives on a volume, so it downloads only once
         _embedder = TextEmbedding(model_name=EMBED_MODEL,
@@ -38,6 +37,13 @@ def embed(texts):
     return vectors / np.clip(norms, 1e-12, None)  # unit length -> dot product = cosine
 
 
+def selected_backend():
+    value = os.getenv("FIRSTAID_VECTOR_BACKEND", "numpy")
+    if value not in {"numpy", "pgvector"}:
+        raise ValueError("FIRSTAID_VECTOR_BACKEND must be numpy or pgvector")
+    return value
+
+
 def build_index(index_dir: Path = INDEX_DIR):
     docs = load_chunks()  # one parent chunk per guide
     pieces, piece_to_doc = [], []
@@ -49,6 +55,11 @@ def build_index(index_dir: Path = INDEX_DIR):
             piece_to_doc.append(doc_index)
 
     matrix = embed(pieces)
+    if selected_backend() == "pgvector":
+        from .postgres_index import publish
+
+        publish(matrix, piece_to_doc, [doc.to_dict() for doc in docs])
+        return len(docs)
     index_dir.mkdir(exist_ok=True)
     np.save(index_dir / "vectors.npy", matrix)
     np.save(index_dir / "piece_to_doc.npy", np.array(piece_to_doc))
@@ -72,8 +83,12 @@ def load_index(index_dir: Path = INDEX_DIR):
     return _index
 
 
-def search(query: str, k: int = 3):
+def search(query: str, k: int = 3, *, backend=None):
     """Return the k best guides (whole documents) with 'score' = best piece cosine."""
+    if (backend or selected_backend()) == "pgvector":
+        from .postgres_index import nearest
+
+        return nearest(embed([query])[0], k)
     matrix, piece_to_doc, docs = load_index()
     piece_scores = matrix @ embed([query])[0]
     doc_scores = np.full(len(docs), -1.0, dtype=np.float32)
