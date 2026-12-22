@@ -1,7 +1,8 @@
 # Render Blueprint: free single-container deployment (no credit card needed).
 #   Database: Neon free PostgreSQL (set DATABASE_URL in the Render dashboard)
 #   Background triage: in-process thread (SOS_USE_CELERY=0)
-#   Escalations + demo clean-up: cron-job.org calls /api/internal/cron/?token=CRON_SECRET every minute
+#   Escalations + demo clean-up: thread in the web process (sos/watcher.py)
+#   Optional second trigger: cron-job.org calls /api/internal/cron/?token=CRON_SECRET
 services:
   - type: web
     name: community-sos

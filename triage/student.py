@@ -1,6 +1,6 @@
 """Fine-tuned triage model ("student"), distilled from the LLM teacher.
 
-Runs locally with onnxruntime + tokenizers (both already installed for fastembed):
+Runs locally with onnxruntime, loaded in low memory (see config/local_models.py):
 no API, no GPU, about 20-50 ms per message. Used when the LLM is unavailable,
 rate-limited, over budget or unsure, instead of falling straight to keyword rules.
 
@@ -16,17 +16,19 @@ from pathlib import Path
 import numpy as np
 from django.conf import settings
 
+from config import local_models
+
 from .schema import TriageResult
 
 logger = logging.getLogger(__name__)
 MODEL_DIR = Path(__file__).resolve().parent / "finetune" / "model"
 _lock = threading.Lock()
-_loaded = None  # (session, tokenizer, config) once loaded
+_loaded = None  # (session, config) once loaded
 
 
 def available():
     return (getattr(settings, "TRIAGE_STUDENT_ENABLED", True)
-            and (MODEL_DIR / "model.onnx").exists() and (MODEL_DIR / "tokenizer.json").exists())
+            and (MODEL_DIR / "model.onnx").exists())
 
 
 def _load():
@@ -35,18 +37,11 @@ def _load():
     if _loaded is None:
         with _lock:
             if _loaded is None:
-                import onnxruntime as ort
-                from tokenizers import Tokenizer
-
                 config = json.loads((MODEL_DIR / "config.json").read_text())
-                tok = Tokenizer.from_file(str(MODEL_DIR / "tokenizer.json"))
-                tok.enable_truncation(config.get("max_length", 128))
-                tok.no_padding()
-                opts = ort.SessionOptions()
-                opts.intra_op_num_threads = 1
-                session = ort.InferenceSession(str(MODEL_DIR / "model.onnx"), opts,
-                                               providers=["CPUExecutionProvider"])
-                _loaded = (session, tok, config)
+                mapped = MODEL_DIR / "model.mapped.onnx"  # written by `triage_model pull`
+                if not mapped.exists():
+                    local_models.make_mappable(MODEL_DIR / "model.onnx", mapped)
+                _loaded = (local_models.open_session(mapped), config)
     return _loaded
 
 
@@ -75,11 +70,8 @@ SUMMARY = {
 
 
 def predict(message: str) -> TriageResult:
-    session, tok, config = _load()
-    enc = tok.encode(message or "help")
-    ids = np.array([enc.ids], dtype=np.int64)
-    mask = np.array([enc.attention_mask], dtype=np.int64)
-    cat_logits, sev_logits = session.run(None, {"input_ids": ids, "attention_mask": mask})
+    session, config = _load()
+    cat_logits, sev_logits = local_models.run(session, message or "help")
     cat_p, sev_p = _softmax(cat_logits[0]), _softmax(sev_logits[0])
 
     category = config["categories"][int(cat_p.argmax())]

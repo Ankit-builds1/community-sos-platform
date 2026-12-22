@@ -137,7 +137,8 @@ async function api(url, options = {}) {
   const res = await fetch(url, { credentials: "same-origin",
     headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() }, ...options });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+  if (!res.ok) throw new Error(data.detail ||
+    (Object.keys(data).length ? JSON.stringify(data) : `server error ${res.status}`));
   return data;
 }
 
@@ -216,7 +217,8 @@ function renderFirstAid(i) {
   const fa = firstAid[i.id];
   if (!fa) return `<button class="btn" data-act="firstaid">🩺 Show first-aid steps</button>`;
   if (fa.loading) return `<div class="muted">Finding the right first-aid guide…</div>`;
-  if (fa.error) return `<div class="warn">Could not load first-aid: ${esc(fa.error)}</div>`;
+  if (fa.error) return `<div class="warn">Could not load first-aid: ${esc(fa.error)}</div>
+    <button class="btn" data-act="firstaid" style="margin-top:10px">Try again</button>`;
   const sources = (fa.sources || []).map(s => esc(s.title)).join(", ");
   return `<ol class="steps">${fa.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
     ${sources ? `<div class="muted" style="font-size:12px">Source: ${sources}</div>` : ""}

@@ -96,6 +96,8 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 SOS_USE_CELERY = os.getenv("SOS_USE_CELERY", "1") == "1"
+# Without Celery, a thread in the web process escalates unanswered SOS (see sos/watcher.py)
+SOS_INPROCESS_ESCALATION = not SOS_USE_CELERY and sys.argv[1:2] != ["test"]
 
 # Shared cache (Redis db 1; Celery uses db 0) for rate limits and the LLM budget,
 # so every gunicorn worker and the Celery worker see the same counters.

@@ -14,3 +14,7 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 application = get_wsgi_application()
+
+from sos import watcher  # noqa: E402  (needs the app registry loaded above)
+
+watcher.start()  # resume escalating any SOS left unanswered before a restart

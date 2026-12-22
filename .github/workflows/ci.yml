@@ -43,7 +43,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .models
-          key: fastembed-${{ hashFiles('firstaid/vectorstore.py') }}
+          key: local-models-${{ hashFiles('config/local_models.py') }}
 
       - name: Install dependencies
         run: pip install -r requirements.txt

@@ -8,6 +8,7 @@ __pycache__/
 db.sqlite3
 staticfiles/
 firstaid/index/
+.models/
 render.yaml
 */eval/results/
 
