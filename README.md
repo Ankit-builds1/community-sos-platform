@@ -130,7 +130,7 @@ Elderly parents, children and dependents are often alone at home while family me
 | Web | gunicorn container | Render web service (Docker) |
 | Database | PostgreSQL 16 container | Neon serverless PostgreSQL |
 | Background triage | Celery worker + Redis | In-process thread (automatic fallback) |
-| Escalation schedule | Celery beat (10 s) | Secret cron URL, called every minute by cron-job.org |
+| Escalation schedule | Celery beat (10 s) | Thread in the web process while an SOS is unanswered (10 s); the secret cron URL is an optional second trigger |
 | Rate-limit / LLM-budget counters | Redis cache | PostgreSQL cache table |
 
 ---
@@ -181,7 +181,7 @@ LLM (Groq) ──fails/unsure──▶ fine-tuned MiniLM (ONNX, local) ──uns
 
 ```
 question (any language) → LLM query rewrite → English search query
-  → local multilingual embeddings (fastembed / ONNX, no API cost)
+  → local multilingual embeddings (ONNX Runtime, no API cost)
   → parent-document retrieval: search small pieces, return the whole guide
   → LLM answers ONLY from the retrieved guides → steps + sources + "Call 108 / 112"
 ```
@@ -229,7 +229,7 @@ Rewrites use a fixed seed, so results are repeatable. Known confusions: stroke v
 | Layer | Tools |
 |---|---|
 | Backend | Python 3.12, Django 6, Django REST Framework, SimpleJWT |
-| AI | LangGraph, fine-tuned MiniLM (PyTorch → int8 ONNX, Hugging Face Hub), Groq (`gpt-oss-120b` + `gpt-oss-20b` backup), Pydantic, fastembed (`paraphrase-multilingual-MiniLM-L12-v2`), NumPy vector search |
+| AI | LangGraph, fine-tuned MiniLM (PyTorch → int8 ONNX, Hugging Face Hub), Groq (`gpt-oss-120b` + `gpt-oss-20b` backup), Pydantic, ONNX Runtime + SentencePiece (`paraphrase-multilingual-MiniLM-L12-v2`, int8, memory-mapped to fit 512 MB), NumPy vector search |
 | Data & async | PostgreSQL 16 (pgvector image) / Neon, Celery, Redis |
 | Frontend | Django templates + vanilla JS (no build step), live polling, Leaflet + OpenStreetMap, browser Notification API |
 | Notifications | Telegram Bot API (webhook with secret-token verification), desktop notifications |
@@ -274,7 +274,7 @@ Open http://localhost:8000 and log in with a demo account (password `Demo@1234`)
 
 1. Create a free **Neon** project and copy its direct connection string.
 2. On **Render**: **New → Blueprint** → select this repo. `render.yaml` defines everything; paste `DATABASE_URL`, `GROQ_API_KEY` and `DJANGO_SUPERUSER_PASSWORD`.
-3. On **cron-job.org**: call `https://<your-app>.onrender.com/api/internal/cron/?token=<CRON_SECRET>` every minute. This runs escalations and keeps the free instance awake.
+3. On **cron-job.org**: call `https://<your-app>.onrender.com/api/internal/cron/?token=<CRON_SECRET>` every minute. Optional: escalations and sandbox clean-up already run inside the web process. The cron call mainly keeps the free instance awake, which uses most of the 750 free hours Render shares across all your services.
 4. *(Optional)* **Telegram alerts:** create a bot with **@BotFather** and add `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` and `TELEGRAM_WEBHOOK_SECRET` on Render. Then, with the same token and secret in your local `.env`, run `python manage.py telegram_webhook https://<your-app>.onrender.com` once.
 
 Migrations, demo data and the admin account are created automatically on start-up.

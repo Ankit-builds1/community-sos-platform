@@ -39,6 +39,8 @@ def raise_sos(resident, *, category="other", message="", latitude=None, longitud
     # AI triage runs only AFTER the alerts are saved and sent - it can never delay them
     from triage.service import triage_in_background
     transaction.on_commit(lambda: triage_in_background(incident.pk))
+    from . import watcher
+    transaction.on_commit(lambda: watcher.start())
     return incident
 
 
@@ -172,6 +174,8 @@ def escalate_incident(incident):
         return False  # someone accepted or it was resolved meanwhile
 
     now = timezone.now()
+    if incident.last_escalated_at > now - escalation_timeout(incident.severity):
+        return False  # another scheduler (cron, watcher) just escalated it
     if incident.escalation_level >= MAX_LEVEL:
         if not incident.needs_human_review:
             incident.needs_human_review = True

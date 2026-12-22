@@ -1,6 +1,6 @@
 """Local embeddings + a small vector store with parent-document retrieval.
 
-- Embeddings run on the CPU with fastembed (ONNX): free, no API.
+- Embeddings run on the CPU with ONNX Runtime: free, no API (see config/local_models.py).
 - Parent-document ("small-to-big") retrieval: we SEARCH small pieces of each guide
   (its "Covers" line and each section, plus the whole guide), score each guide by its
   best-matching piece, and RETURN the whole guide so the LLM gets full context.
@@ -12,27 +12,18 @@ from pathlib import Path
 
 import numpy as np
 
+from config import local_models
+
 from .chunker import KNOWLEDGE_DIR, chunk_markdown, load_chunks
 
-EMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+EMBED_MODEL = local_models.REPO
 INDEX_DIR = Path(__file__).resolve().parent / "index"
 
-_embedder = None
 _index = None  # (piece_vectors, piece_to_doc, docs)
 
 
-def get_embedder():
-    global _embedder
-    if _embedder is None:
-        from fastembed import TextEmbedding  # imported lazily: slow first load
-        # In Docker the model cache lives on a volume, so it downloads only once
-        _embedder = TextEmbedding(model_name=EMBED_MODEL,
-                                  cache_dir=os.getenv("FASTEMBED_CACHE_PATH") or None)
-    return _embedder
-
-
 def embed(texts):
-    vectors = np.array(list(get_embedder().embed(list(texts))), dtype=np.float32)
+    vectors = np.array([local_models.embed_text(text) for text in texts], dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     return vectors / np.clip(norms, 1e-12, None)  # unit length -> dot product = cosine
 

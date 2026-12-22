@@ -11,6 +11,7 @@ import shutil
 
 from django.core.management.base import BaseCommand, CommandError
 
+from config import local_models
 from triage.student import MODEL_DIR
 
 FILES = ["model.onnx", "tokenizer.json", "config.json", "metrics.json"]
@@ -73,4 +74,5 @@ class Command(BaseCommand):
                         continue
                     raise CommandError(f"Could not download {name} from {repo}: {exc}")
                 shutil.copy(path, MODEL_DIR / name)
+            local_models.make_mappable(MODEL_DIR / "model.onnx", MODEL_DIR / "model.mapped.onnx")
             self.stdout.write(self.style.SUCCESS(f"Model ready in {MODEL_DIR}"))

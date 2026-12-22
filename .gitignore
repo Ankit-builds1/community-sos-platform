@@ -5,6 +5,7 @@ db.sqlite3
 .env
 .vscode/
 firstaid/index/
+.models/
 staticfiles/
 celerybeat-schedule*
 
