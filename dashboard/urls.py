@@ -20,6 +20,9 @@ urlpatterns = [
     path("join/<str:code>/", views.join, name="join_code"),
     path("manage/", views.manage, name="manage"),
     path("manage/requests/<int:pk>/<str:verdict>/", views.decide, name="decide"),
+    path("manage/analytics/", views.analytics, name="analytics"),
+    path("api/analytics/", views.analytics_api, name="analytics_api"),
+    path("ops/", views.ops, name="ops"),
     path("circle/", views.circle, name="circle"),
     path("invite/<str:token>/", views.invite, name="invite"),
 ]

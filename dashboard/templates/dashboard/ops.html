@@ -1,0 +1,80 @@
+{% extends "dashboard/base.html" %}
+{% load humanize %}
+{% block title %}AI ops · Community SOS{% endblock %}
+{% block head %}
+<style>
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .kpi .n { font-size: 24px; font-weight: 700; } .kpi .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .kpi .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .path { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .step { font-family: "JetBrains Mono", monospace; font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); }
+  .step.ok { color: var(--low); border-color: rgba(62,207,142,.4); }
+  .step.error { color: var(--critical); border-color: rgba(255,77,79,.4); }
+  .step.unsure, .step.unavailable { color: var(--high); border-color: rgba(255,159,26,.4); }
+  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--bg); margin: 8px 0 4px; }
+  td { vertical-align: top; } .err { color: #ffb3b4; font-size: 12px; }
+</style>
+{% endblock %}
+{% block body %}
+{% include "dashboard/_nav.html" %}
+<div class="page" style="max-width:1200px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div><h1 style="font-size:24px;margin:0">🔍 AI ops: triage observability</h1>
+      <span class="muted">{% if society %}{{ society.name }}{% else %}All societies{% endif %} · last {{ days }} days · every triage run is traced</span></div>
+    <form method="get" style="display:flex;gap:8px"><select name="days" style="width:auto">
+      <option value="1" {% if days == 1 %}selected{% endif %}>24 hours</option>
+      <option value="7" {% if days == 7 %}selected{% endif %}>7 days</option>
+      <option value="30" {% if days == 30 %}selected{% endif %}>30 days</option>
+      <option value="90" {% if days == 90 %}selected{% endif %}>90 days</option></select>
+      <button class="btn" type="submit">Update</button></form>
+  </div>
+  <p class="muted" style="font-size:13px">
+    {% if langfuse %}✅ Traces are also sent to <a href="{{ langfuse_host }}" target="_blank" rel="noopener">Langfuse</a> (SOS text stays private unless LANGFUSE_SEND_MESSAGES=1).
+    {% else %}Langfuse export is off: set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY to mirror these traces to Langfuse.{% endif %}
+  </p>
+
+  {% if not s.n %}
+  <div class="card"><h2>No triage runs yet</h2><p class="muted">Raise an SOS from the board: each triage run appears here within seconds.</p></div>
+  {% else %}
+  <div class="kpis">
+    <div class="kpi"><div class="l">Triage runs</div><div class="n">{{ s.n }}</div><div class="s">{{ s.injections }} injection attempt{{ s.injections|pluralize }} flagged</div></div>
+    <div class="kpi"><div class="l">LLM answered</div><div class="n sev-low">{{ s.by_source.llm }}</div><div class="s">fallback used {% widthratio s.fallback_rate 1 100 %}% of the time</div></div>
+    <div class="kpi"><div class="l">LLM latency</div><div class="n">{{ s.llm_p50_ms|default:"–" }}<span class="muted" style="font-size:14px"> ms</span></div><div class="s">p50 · p95 {{ s.llm_p95_ms|default:"–" }} ms</div></div>
+    <div class="kpi"><div class="l">Fine-tuned model</div><div class="n">{{ s.student_p50_ms|default:"–" }}<span class="muted" style="font-size:14px"> ms</span></div><div class="s">p50 when it ran · used {{ s.by_source.model }}×</div></div>
+    <div class="kpi"><div class="l">Tokens</div><div class="n">{{ s.prompt_tokens|add:s.completion_tokens|intcomma }}</div><div class="s">{{ s.prompt_tokens|intcomma }} in · {{ s.completion_tokens|intcomma }} out</div></div>
+    <div class="kpi"><div class="l">Est. LLM cost</div><div class="n">${{ s.cost_usd|floatformat:4 }}</div><div class="s">estimate from list prices</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Which layer made the final call</h2>
+    <div class="bar">
+      <div style="width:{% widthratio s.by_source.llm s.n 100 %}%;background:var(--low)" title="LLM"></div>
+      <div style="width:{% widthratio s.by_source.model s.n 100 %}%;background:var(--info)" title="Fine-tuned model"></div>
+      <div style="width:{% widthratio s.by_source.rules s.n 100 %}%;background:var(--high)" title="Rules"></div>
+    </div>
+    <span class="muted" style="font-size:13px">🟢 LLM {{ s.by_source.llm }} · 🔵 fine-tuned model {{ s.by_source.model }} · 🟠 keyword rules {{ s.by_source.rules }} · LLM error rate {% widthratio s.llm_error_rate 1 100 %}%</span>
+  </div>
+
+  <div class="card">
+    <h2>Recent triage runs</h2>
+    <table>
+      <tr><th>When</th><th>SOS</th><th>Path</th><th>Result</th><th>LLM</th><th>Tokens</th><th>Total</th></tr>
+      {% for t in recent %}
+      <tr>
+        <td class="muted" style="white-space:nowrap">{{ t.created_at|naturaltime }}</td>
+        <td>#{{ t.incident_id|default:"–" }}<div class="muted" style="font-size:11px">{{ t.message_chars }} chars</div></td>
+        <td><span class="path">{% for p in t.path %}<span class="step {% if ':ok' in p %}ok{% elif ':error' in p %}error{% elif ':unsure' in p %}unsure{% elif ':unavailable' in p %}unavailable{% endif %}">{{ p }}</span>{% endfor %}</span>
+          {% for e in t.errors %}<div class="err">{{ e|truncatechars:90 }}</div>{% endfor %}</td>
+        <td><span class="chip sev-{{ t.final_severity }}">{{ t.final_severity }}</span> {{ t.final_category }}
+          <div class="muted" style="font-size:11px">via {{ t.final_source }}{% if t.confidence is not None %} · {{ t.confidence|floatformat:2 }}{% endif %}{% if t.injection_suspected %} · ⚠️ injection{% endif %}</div></td>
+        <td class="mono" style="font-size:12px">{{ t.llm_model|default:"–"|cut:"openai/" }}<div class="muted">{{ t.llm_ms|default:"–" }} ms</div></td>
+        <td class="mono" style="font-size:12px">{{ t.prompt_tokens }}/{{ t.completion_tokens }}</td>
+        <td class="mono" style="font-size:12px">{{ t.total_ms }} ms</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

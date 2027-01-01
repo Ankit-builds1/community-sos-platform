@@ -63,6 +63,7 @@ class IncidentSerializer(serializers.ModelSerializer):
                   "injection_suspected", "triaged_at",
                   "escalation_level", "needs_human_review", "assigned_responder",
                   "assigned_responder_username", "location", "map_point",
+                  "is_voice", "transcription_status", "transcript_language",
                   "created_at", "resolved_at",
                   "alerts"]
         read_only_fields = fields

@@ -1,0 +1,109 @@
+{% extends "dashboard/base.html" %}
+{% block title %}Analytics · {{ society.name }} · Community SOS{% endblock %}
+{% block head %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .kpi .n { font-size: 26px; font-weight: 700; } .kpi .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  .kpi .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .charts .card { margin: 0; } .wide { grid-column: 1 / -1; }
+  canvas { max-height: 260px; }
+  .heat { display: grid; grid-template-columns: 38px repeat(24, 1fr); gap: 2px; font-size: 10px; }
+  .heat div { aspect-ratio: 1; border-radius: 3px; } .heat .lab { aspect-ratio: auto; color: var(--muted); display: flex; align-items: center; }
+  .heat .hr { aspect-ratio: auto; color: var(--muted); text-align: center; }
+  .note { background: rgba(245,197,66,.1); border: 1px solid rgba(245,197,66,.35); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
+  .top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 14px; }
+  .top select { width: auto; }
+  @media (max-width: 800px) { .charts { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block body %}
+{% include "dashboard/_nav.html" %}
+<div class="page" style="max-width:1200px">
+  <div class="top">
+    <div><h1 style="font-size:24px;margin:0">📊 {{ society.name }}</h1>
+      <span class="muted">Last {{ data.weeks }} weeks · times in {{ data.time_zone }}</span></div>
+    <form method="get" class="row" style="display:flex;gap:8px">
+      {% if societies %}<select name="society">{% for s in societies %}<option value="{{ s.id }}" {% if s.id == society.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>{% endif %}
+      <select name="weeks">
+        <option value="4" {% if data.weeks == 4 %}selected{% endif %}>4 weeks</option>
+        <option value="8" {% if data.weeks == 8 %}selected{% endif %}>8 weeks</option>
+        <option value="12" {% if data.weeks == 12 %}selected{% endif %}>12 weeks</option>
+        <option value="26" {% if data.weeks == 26 %}selected{% endif %}>26 weeks</option></select>
+      <button class="btn" type="submit">Update</button>
+      <a class="btn" href="{% url 'analytics_api' %}?society={{ society.id }}&weeks={{ data.weeks }}">JSON</a>
+    </form>
+  </div>
+
+  {% if has_sample %}<div class="note">🧪 This sandbox includes <strong>generated sample history</strong> (8 weeks, clearly not real) so the charts have something to show. Your own SOS tests are added on top.</div>{% endif %}
+
+  {% if not data.totals.incidents %}
+  <div class="card"><h2>No incidents yet</h2><p class="muted">Charts appear once residents raise SOS alerts.</p></div>
+  {% else %}
+  <div class="kpis">
+    <div class="kpi"><div class="l">SOS alerts</div><div class="n">{{ data.totals.incidents }}</div><div class="s">{{ data.totals.critical }} critical · {{ data.totals.voice }} by voice</div></div>
+    <div class="kpi"><div class="l">Median response</div><div class="n sev-low">{{ response_median }}</div><div class="s">p90 {{ response_p90 }} · SOS → first accept</div></div>
+    <div class="kpi"><div class="l">Answered</div><div class="n">{% widthratio data.totals.answered_rate 1 100 %}%</div><div class="s">someone accepted</div></div>
+    <div class="kpi"><div class="l">Needed escalation</div><div class="n sev-high">{% widthratio data.totals.escalation_rate 1 100 %}%</div><div class="s">{% widthratio data.totals.level3_rate 1 100 %}% reached level 3</div></div>
+    <div class="kpi"><div class="l">Human review</div><div class="n sev-critical">{{ data.totals.human_review }}</div><div class="s">nobody answered in time</div></div>
+    <div class="kpi"><div class="l">Peak hour</div><div class="n">{% if data.peak_hour is not None %}{{ data.peak_hour|stringformat:"02d" }}:00{% else %}–{% endif %}</div><div class="s">median resolve {{ resolve_median }}</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="card wide"><h2>SOS per week, by severity</h2><canvas id="weekly"></canvas></div>
+    <div class="card"><h2>Peak hours</h2><canvas id="hours"></canvas></div>
+    <div class="card"><h2>By category</h2><canvas id="cats"></canvas></div>
+    <div class="card wide"><h2>When do emergencies happen? <span class="muted" style="font-weight:400;font-size:13px">day × hour</span></h2>
+      <div class="heat" id="heat"></div></div>
+    <div class="card"><h2>Median response by severity</h2>
+      <table><tr><th>Severity</th><th>Median</th><th>Answered</th></tr>
+        {% for sev, med, n in by_severity %}<tr><td><span class="chip sev-{{ sev }}">{{ sev }}</span></td><td class="mono">{{ med }}</td><td>{{ n }}</td></tr>{% endfor %}
+      </table>
+      <p class="muted" style="font-size:12px">Critical SOS should be answered fastest: they also escalate 4× sooner.</p></div>
+    <div class="card"><h2>Top responders</h2>
+      {% if data.top_responders %}<table><tr><th>Responder</th><th>First to accept</th></tr>
+        {% for name, n in data.top_responders %}<tr><td>{{ name }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+      {% else %}<p class="muted">Nobody has accepted an SOS yet.</p>{% endif %}
+      <h2 style="margin-top:18px">How it was triaged</h2>
+      <p class="muted" style="font-size:13px">{% for k, v in data.triage_sources.items %}{{ k }}: <strong>{{ v }}</strong>{% if not forloop.last %} · {% endif %}{% endfor %}
+        <br><a href="{% url 'ops' %}">AI ops page →</a></p></div>
+  </div>
+  {% endif %}
+</div>
+{{ data|json_script:"analytics-data" }}
+<script>
+(() => {
+  const d = JSON.parse(document.getElementById("analytics-data").textContent);
+  if (!d.totals.incidents || !window.Chart) return;
+  const css = getComputedStyle(document.documentElement);
+  const v = n => css.getPropertyValue(n).trim();
+  Chart.defaults.color = v("--muted"); Chart.defaults.borderColor = v("--line");
+  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  const SEV = [["critical", "--critical"], ["high", "--high"], ["medium", "--medium"], ["low", "--low"], ["untriaged", "--muted"]];
+  new Chart(document.getElementById("weekly"), { type: "bar",
+    data: { labels: d.weekly.map(w => w.label),
+      datasets: SEV.map(([k, c]) => ({ label: k, data: d.weekly.map(w => w[k]), backgroundColor: v(c) }))
+        .filter(ds => ds.data.some(x => x)) },
+    options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } } });
+  new Chart(document.getElementById("hours"), { type: "bar",
+    data: { labels: [...Array(24).keys()].map(h => String(h).padStart(2, "0")),
+      datasets: [{ label: "SOS", data: d.hours, backgroundColor: v("--info") }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  const cats = Object.entries(d.categories).filter(([, n]) => n);
+  new Chart(document.getElementById("cats"), { type: "doughnut",
+    data: { labels: cats.map(c => c[0]), datasets: [{ data: cats.map(c => c[1]), borderWidth: 0,
+      backgroundColor: [v("--critical"), v("--high"), v("--medium"), v("--info"), v("--low")] }] },
+    options: { plugins: { legend: { position: "right" } } } });
+  const heat = document.getElementById("heat"), max = Math.max(1, ...d.heatmap.flat());
+  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  heat.insertAdjacentHTML("beforeend", `<span class="hr"></span>` +
+    [...Array(24).keys()].map(h => `<span class="hr">${h % 3 ? "" : h}</span>`).join(""));
+  d.heatmap.forEach((row, i) => {
+    heat.insertAdjacentHTML("beforeend", `<span class="lab">${days[i]}</span>` + row.map((n, h) =>
+      `<div title="${days[i]} ${h}:00 · ${n} SOS" style="background:rgba(255,77,79,${n ? .15 + .85 * n / max : .04})"></div>`).join(""));
+  });
+})();
+</script>
+{% endblock %}

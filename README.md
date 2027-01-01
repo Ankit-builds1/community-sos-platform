@@ -44,6 +44,9 @@ One tap alerts guardians, security and neighbours in seconds. An AI agent triage
 
 ## 🆕 What's new
 
+- **🎤 Voice SOS:** tap *Speak*, say what's wrong in any language. Alerts go out **before** anything is transcribed; Whisper (hosted by Groq) then turns the recording into text, the transcript is sent to everyone alerted, and the normal triage runs on it. The audio is never stored.
+- **📊 Manager analytics:** SOS per week by severity, median / p90 time to first response, how often escalation was needed, peak hours and a day × hour heatmap, top responders. JSON API included.
+- **🔍 LLM observability:** every triage run is traced (path taken through LLM → fine-tuned model → rules, latency, tokens, estimated cost, errors) on an *AI ops* page, and optionally mirrored to **Langfuse**, with the SOS text kept private by default.
 - **Fine-tuned offline triage model:** LLM → student distillation into a multilingual MiniLM. When the LLM is unavailable, critical-case recall goes from **52% → 96%** (fresh holdout), in **5 ms**, with no API. [Details ↓](#2-fine-tuned-offline-triage-model-llm--student-distillation)
 - **Real notifications:** SOS alerts on your phone through a Telegram bot, plus browser desktop alerts.
 - **Live map:** GPS (if shared) or the society address, with severity pins and directions.
@@ -58,6 +61,8 @@ One tap alerts guardians, security and neighbours in seconds. An AI agent triage
 3. Use the blue **"view as"** bar to switch to **Security**: open the SOS, see the AI triage, the map pin and **first-aid steps**, then click **I'm going to help**.
 4. Or leave it unanswered and watch it **escalate**: secondary guardian → emergency contacts → **human review**.
 5. Want it on your phone? Switch to a guardian, open **My circle → Connect Telegram**, then raise an SOS as the resident.
+6. Press **🎤 Speak** as the resident and say the emergency out loud: the alert goes out at once and the Whisper transcript appears a few seconds later.
+7. Switch to **Society Manager** and open **Analytics** (8 weeks of labelled sample history + your tests) and **AI ops** (a trace of every triage run: path, latency, tokens, cost).
 
 Prefer fixed accounts? The login page has shared demo users (`resident_ravi`, `security_raju`, `guardian_priya`, `volunteer_neha`, password **`Demo@1234`**).
 
@@ -96,6 +101,9 @@ Elderly parents, children and dependents are often alone at home while family me
 | 🧠 | **Offline fine-tuned model** | A multilingual MiniLM distilled from the LLM takes over when the LLM is down or out of quota: 96% critical recall, 5 ms, no API ([model](https://huggingface.co/Ankit-builds/sos-triage-minilm)) |
 | 🩺 | **RAG first-aid** | Retrieves the right guide and answers **only from it**, with sources and the 108 / 112 line |
 | 📊 | **Live dashboard** | Role-aware incident board, colour-coded severity, escalation timeline, auto-refresh every 5 s |
+| 🎤 | **Voice SOS** | Speak instead of typing. Whisper transcribes *after* the alerts are out; the transcript is shared with responders and triaged like text |
+| 📈 | **Manager analytics** | Weekly volume by severity, response-time median / p90, escalation rate, peak hours heatmap, top responders |
+| 🔍 | **LLM observability** | Per-run traces (path, latency, tokens, cost, errors) on an AI ops page, optional Langfuse export |
 | 🛡️ | **Safety by design** | AI runs *after* alerts are sent and can never block or downgrade an emergency |
 
 ![Admin view of the incident board](docs/screenshots/board-admin-view.png)
@@ -250,6 +258,9 @@ Rewrites use a fixed seed, so results are repeatable. Known confusions: stroke v
 - **Notifications can't break an SOS.** Telegram messages are sent after the commit in a background thread with a timeout; a failure is logged, never raised. The webhook is verified with Telegram's secret-token header, and link tokens are single-use.
 - **Sandboxes are isolated.** Each visitor's sandbox lives in its own society; the role switcher only lets a browser session switch between the users it created, and expired sandboxes are deleted by the cron job.
 - **GPS never delays an SOS.** The browser waits at most 4 s for a location, then sends without it.
+- **Voice is transcribed after alerting, not before.** A voice SOS alerts everyone instantly with no text; if Whisper is slow or down, the SOS still stands and is triaged as an empty one-tap SOS (at least "high"). Recordings live in memory only.
+- **Tracing is private and can't fail an SOS.** Traces store the message *length*, not the text; Langfuse gets the text only with `LANGFUSE_SEND_MESSAGES=1`. Any tracing error is logged and swallowed.
+- **Analytics run in Python over one society's window**, so the same code works on SQLite, PostgreSQL and Neon, with hours bucketed in local time (`ANALYTICS_TIME_ZONE`). Sandboxes get clearly labelled sample history that never reaches the live board.
 
 ---
 
@@ -314,6 +325,9 @@ python manage.py runserver
 | GET | `/api/societies/` | Societies with towers and flats |
 | CRUD | `/api/my/guardians/` · `/api/my/emergency-contacts/` | Manage your escalation chain |
 | POST | `/api/incidents/raise/` | **Raise an SOS** |
+| POST | `/api/incidents/voice/` | **Voice SOS** (multipart `audio`, optional `category`, `latitude`, `longitude`) |
+| GET | `/api/analytics/?weeks=8` | Society analytics as JSON (managers; staff may add `society=<id>`) |
+| GET | `/manage/analytics/` · `/ops/` | Analytics dashboard · AI ops (triage traces) pages |
 | GET | `/api/incidents/` · `/api/incidents/<id>/` | Incidents you can see (role-aware) |
 | POST | `/api/incidents/<id>/accept/` · `decline/` · `resolve/` | Responder actions |
 | GET | `/api/incidents/<id>/first-aid/` | RAG first-aid steps for an incident |
@@ -352,10 +366,12 @@ docker/       container start-up script
 - [x] Self-service societies, join codes, manager approval, guardian invites, instant sandbox
 - [x] Telegram + desktop notifications, live map with GPS, CI pipeline
 - [x] Fine-tuned multilingual triage model (LLM distillation) as an offline fallback, published on Hugging Face
+- [x] Voice SOS (Whisper), manager analytics dashboard, LLM observability with Langfuse export
+- [ ] Voice in Odia: Whisper has no Odia model, so Odia speech may be transcribed poorly (typed Odia works)
 - [ ] Second LLM provider (e.g. NVIDIA NIM) between Groq and the fine-tuned model
 - [ ] SMS to emergency contacts (MSG91 / Twilio): routed and logged today, provider not connected (paid)
 - [ ] Mobile app with one-tap SOS and background GPS
-- [ ] Voice SOS (Whisper), live chat between responders (WebSockets)
+- [ ] Live chat between responders (WebSockets)
 - [ ] Move RAG vectors into pgvector
 
 ## ⚠️ Disclaimer

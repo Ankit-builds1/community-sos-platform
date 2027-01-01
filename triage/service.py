@@ -1,6 +1,7 @@
 """Connects the triage agent to incidents."""
 import logging
 import threading
+import time
 
 from django.conf import settings
 from django.db import close_old_connections
@@ -8,6 +9,7 @@ from django.utils import timezone
 
 from sos.models import Incident
 
+from . import tracing
 from .graph import run_triage
 
 logger = logging.getLogger(__name__)
@@ -17,7 +19,9 @@ def triage_incident(incident_id: int):
     """Run the agent and store its result on the incident. Never raises."""
     try:
         incident = Incident.objects.get(pk=incident_id)
+        started = time.perf_counter()
         state = run_triage(incident.message, incident.category)
+        total_ms = (time.perf_counter() - started) * 1000
         result = state["final"]
 
         incident.severity = result.severity
@@ -33,6 +37,7 @@ def triage_incident(incident_id: int):
         logger.warning("TRIAGE incident #%s -> %s/%s via %s (conf %.2f, llm %sms)",
                        incident.pk, result.category, result.severity, result.source,
                        result.confidence, state.get("latency_ms", {}).get("llm"))
+        tracing.record(incident, state, total_ms)
     except Exception:
         logger.exception("Triage crashed for incident #%s (SOS itself is unaffected)",
                          incident_id)

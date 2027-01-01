@@ -52,6 +52,20 @@ class Incident(models.Model):
     assigned_responder = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
                                            blank=True, related_name="assigned_incidents")
 
+    # Voice SOS: the recording is transcribed AFTER the alerts go out (never stored)
+    class Transcription(models.TextChoices):
+        NONE = "", "Typed"
+        PENDING = "pending", "Transcribing"
+        DONE = "done", "Transcribed"
+        FAILED = "failed", "Transcription failed"
+
+    is_voice = models.BooleanField(default=False)
+    transcription_status = models.CharField(max_length=10, blank=True,
+                                            choices=Transcription.choices, default="")
+    transcript_language = models.CharField(max_length=20, blank=True)
+    # generated history for a sandbox's analytics page: never on the live board
+    is_sample = models.BooleanField(default=False)
+
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
 

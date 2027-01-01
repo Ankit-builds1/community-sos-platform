@@ -6,6 +6,8 @@
     <a href="{% url 'board' %}" class="{% if p == '/board/' %}on{% endif %}">Incident board</a>
     <a href="{% url 'circle' %}" class="{% if p == '/circle/' %}on{% endif %}">My circle</a>
     {% if user.role == "manager" %}<a href="{% url 'manage' %}" class="{% if p == '/manage/' %}on{% endif %}">Manage society</a>{% endif %}
+    {% if user.role == "manager" or user.is_staff %}<a href="{% url 'analytics' %}" class="{% if p == '/manage/analytics/' %}on{% endif %}">Analytics</a>
+    <a href="{% url 'ops' %}" class="{% if p == '/ops/' %}on{% endif %}">AI ops</a>{% endif %}
     {% if not user.residency and user.role != "manager" %}<a href="{% url 'onboard' %}" class="{% if p == '/start/' %}on{% endif %}">Join / add society</a>{% endif %}
     {% if user.is_staff %}<a href="/admin/">Admin</a>{% endif %}
   </div>

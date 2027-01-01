@@ -178,6 +178,10 @@ def create_sandbox():
                                 priority=2, relation="Son")
     EmergencyContact.objects.create(resident=users["resident"], name="Dr. Demo",
                                     phone="9000000001", relation="Family doctor")
+    # 8 weeks of labelled sample incidents so the manager's analytics page has data
+    from sos.sample_history import seed
+    seed(society, users["resident"], [users["volunteer"], users["security"],
+                                      users["guardian1"]], flat=flat)
     return {k: u.id for k, u in users.items()}
 
 
