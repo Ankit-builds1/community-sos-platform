@@ -19,8 +19,11 @@ logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
-def raise_sos(resident, *, category="other", message="", latitude=None, longitude=None):
-    """Create the incident and the level-1 alerts. Always runs before any AI step."""
+def raise_sos(resident, *, category="other", message="", latitude=None, longitude=None,
+              voice_audio=None):
+    """Create the incident and the level-1 alerts. Always runs before any AI step.
+    voice_audio = (filename, bytes): a voice SOS. Alerts still go out at once; the
+    recording is transcribed afterwards, and only then is the transcript triaged."""
     residency = getattr(resident, "residency", None)
     incident = Incident.objects.create(
         resident=resident,
@@ -30,15 +33,22 @@ def raise_sos(resident, *, category="other", message="", latitude=None, longitud
         message=message,
         latitude=latitude,
         longitude=longitude,
+        is_voice=voice_audio is not None,
+        transcription_status=(Incident.Transcription.PENDING if voice_audio is not None
+                              else Incident.Transcription.NONE),
     )
     alerts = build_level_one_alerts(incident)
     Alert.objects.bulk_create(alerts)
     for alert in incident.alerts.all():
         send_alert(alert)
 
-    # AI triage runs only AFTER the alerts are saved and sent - it can never delay them
-    from triage.service import triage_in_background
-    transaction.on_commit(lambda: triage_in_background(incident.pk))
+    # AI runs only AFTER the alerts are saved and sent - it can never delay them
+    if voice_audio is not None:
+        from .voice import transcribe_in_background
+        transaction.on_commit(lambda: transcribe_in_background(incident.pk, *voice_audio))
+    else:
+        from triage.service import triage_in_background
+        transaction.on_commit(lambda: triage_in_background(incident.pk))
     from . import watcher
     transaction.on_commit(lambda: watcher.start())
     return incident

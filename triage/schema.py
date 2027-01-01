@@ -21,3 +21,6 @@ class TriageResult(BaseModel):
     # rules only: True if a keyword actually matched (vs. the "unknown -> high" default)
     matched: bool = False
     model: str = ""  # which LLM produced it (main or backup)
+    # token usage of the LLM call (observability); 0 for the model and rules
+    prompt_tokens: int = 0
+    completion_tokens: int = 0

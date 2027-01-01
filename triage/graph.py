@@ -36,6 +36,7 @@ class TriageState(TypedDict, total=False):
     baseline: TriageResult
     llm_result: Optional[TriageResult]
     student_floor: Optional[str]  # severity from an unsure fine-tuned model
+    llm_call: Optional[dict]      # model + tokens of the LLM call, for tracing
     final: TriageResult
     errors: list
     latency_ms: dict
@@ -55,7 +56,11 @@ def llm_node(state: TriageState) -> TriageState:
         logger.warning("LLM triage failed, falling back to rules: %s", exc)
         result, errors = None, state["errors"] + [f"llm: {exc}"]
     latency = {**state["latency_ms"], "llm": round((time.perf_counter() - started) * 1000)}
-    return {"llm_result": result, "errors": errors, "latency_ms": latency}
+    # kept for observability even if a later node replaces llm_result
+    call = ({"model": result.model, "confidence": result.confidence,
+             "prompt_tokens": result.prompt_tokens,
+             "completion_tokens": result.completion_tokens} if result else None)
+    return {"llm_result": result, "llm_call": call, "errors": errors, "latency_ms": latency}
 
 
 def route_after_llm(state: TriageState) -> str:

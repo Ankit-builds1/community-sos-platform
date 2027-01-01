@@ -23,5 +23,6 @@ def cleanup_demo_data_task():
     if not settings.DEMO_MODE:
         return 0
     cutoff = timezone.now() - timedelta(hours=settings.DEMO_RETENTION_HOURS)
-    deleted, _ = Incident.objects.filter(created_at__lt=cutoff).delete()
+    # sample history is removed together with its sandbox, not here
+    deleted, _ = Incident.objects.filter(created_at__lt=cutoff, is_sample=False).delete()
     return deleted

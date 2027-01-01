@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.humanize',
     # third-party
     'rest_framework',
     # local apps
@@ -126,6 +127,24 @@ CRON_SECRET = os.getenv("CRON_SECRET", "")
 # existing "LLM fails -> rules" tests stay deterministic; the student has its own tests.
 TRIAGE_STUDENT_ENABLED = (os.getenv("TRIAGE_STUDENT_ENABLED", "1") == "1"
                           and not RUNNING_TESTS)
+
+# ---- Observability: every triage run is saved as a TriageTrace (see /ops/) ----
+# Optional Langfuse mirror (cloud.langfuse.com free tier, or self-hosted).
+LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
+LANGFUSE_HOST = os.getenv("LANGFUSE_HOST", "https://cloud.langfuse.com")
+LANGFUSE_SEND_MESSAGES = os.getenv("LANGFUSE_SEND_MESSAGES", "0") == "1"  # SOS text is private
+# USD per 1M tokens (input, output), used ONLY to estimate cost on the ops page.
+# Approximate list prices; edit if your provider's prices differ.
+LLM_PRICES_PER_MTOK = {
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "openai/gpt-oss-20b": (0.075, 0.30),
+}
+
+# ---- Voice SOS: speech-to-text with Groq's hosted Whisper (same GROQ_API_KEY) ----
+GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+VOICE_MAX_BYTES = int(os.getenv("VOICE_MAX_BYTES", str(3 * 1024 * 1024)))  # ~60 s of webm
+ANALYTICS_TIME_ZONE = os.getenv("ANALYTICS_TIME_ZONE", "Asia/Kolkata")  # for peak hours
 
 # Telegram bot notifications (optional; empty token = disabled)
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")

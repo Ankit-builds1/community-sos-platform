@@ -264,3 +264,83 @@ def invite(request, token):
         except services.OnboardingError as exc:
             messages.error(request, str(exc))
     return render(request, "dashboard/invite.html", {"inv": inv, "token": token})
+
+
+# ---------- Analytics & observability ----------
+
+def _analytics_society(request):
+    """Managers see their own society; staff may pick any (?society=<id>)."""
+    user = request.user
+    if user.is_staff:
+        sid = request.GET.get("society")
+        qs = Society.objects.all()
+        return (qs.filter(pk=sid).first() if sid and sid.isdigit() else None) or \
+            services.managed_society(user) or qs.order_by("pk").first()
+    return services.managed_society(user)
+
+
+def _weeks(request):
+    try:
+        return max(1, min(26, int(request.GET.get("weeks", 8))))
+    except ValueError:
+        return 8
+
+
+@login_required
+def analytics(request):
+    from sos import analytics as stats
+
+    society = _analytics_society(request)
+    if not society:
+        messages.error(request, "Analytics are for society managers.")
+        return redirect("board")
+    data = stats.compute(society, weeks=_weeks(request))
+    fmt = stats.human_duration
+    return render(request, "dashboard/analytics.html", {
+        "society": society, "data": data,
+        "has_sample": society.incidents.filter(is_sample=True).exists(),
+        "response_median": fmt(data["response"]["median_s"]),
+        "response_p90": fmt(data["response"]["p90_s"]),
+        "resolve_median": fmt(data["resolve"]["median_s"]),
+        "by_severity": [(s, fmt(data["response_by_severity"][s]["median_s"]),
+                         data["response_by_severity"][s]["n"])
+                        for s in ("critical", "high", "medium", "low")
+                        if s in data["response_by_severity"]],
+        "societies": Society.objects.order_by("name") if request.user.is_staff else None,
+    })
+
+
+@login_required
+def analytics_api(request):
+    from django.http import JsonResponse
+    from sos import analytics as stats
+
+    society = _analytics_society(request)
+    if not society:
+        return JsonResponse({"detail": "Only society managers can see analytics."}, status=403)
+    return JsonResponse(stats.compute(society, weeks=_weeks(request)))
+
+
+@login_required
+def ops(request):
+    """LLM observability: which path triage took, latency, tokens, cost, errors."""
+    from triage import tracing
+
+    user = request.user
+    society = None if user.is_staff else services.managed_society(user)
+    if not user.is_staff and not society:
+        messages.error(request, "The ops page is for society managers and admins.")
+        return redirect("board")
+    try:
+        days = max(1, min(90, int(request.GET.get("days", 7))))
+    except ValueError:
+        days = 7
+    traces = tracing.window(days).select_related("incident")
+    if society:
+        traces = traces.filter(incident__society=society)
+    summary = tracing.summarise(traces)
+    return render(request, "dashboard/ops.html", {
+        "days": days, "s": summary, "society": society,
+        "recent": traces[:25], "langfuse": tracing.langfuse_enabled(),
+        "langfuse_host": settings.LANGFUSE_HOST,
+    })

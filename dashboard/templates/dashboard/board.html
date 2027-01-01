@@ -26,7 +26,10 @@
   .stat .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
   .raise { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
            padding: 16px; margin-bottom: 18px; display: grid; gap: 10px;
-           grid-template-columns: 180px 1fr auto auto; align-items: center; }
+           grid-template-columns: 180px 1fr auto auto auto; align-items: center; }
+  #voice-btn.rec { background: var(--critical); border-color: var(--critical); color: #fff;
+                   animation: pulse-red 1.2s infinite; }
+  @keyframes pulse-red { 0% { box-shadow: 0 0 0 0 rgba(255,77,79,.6); } 70% { box-shadow: 0 0 0 10px rgba(255,77,79,0); } 100% { box-shadow: 0 0 0 0 rgba(255,77,79,0); } }
   .grid { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 18px; align-items: start; }
   .list { display: flex; flex-direction: column; gap: 8px; }
   .item { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line);
@@ -106,6 +109,7 @@
     <input id="raise-message" maxlength="500"
            placeholder="Describe the emergency (any language), or leave empty and press SOS">
     <label class="geo" style="margin:0"><input type="checkbox" id="raise-geo" checked> 📍 Share location</label>
+    <button class="btn" type="button" id="voice-btn" title="Tap, speak (any language), tap again to send">🎤 Speak</button>
     <button class="btn btn-primary" type="submit">🚨 Send SOS</button>
   </form>
   {% endif %}
@@ -162,6 +166,15 @@ function sevChip(i) {
   if (i.severity) return `<span class="chip sev-${esc(i.severity)}">${esc(i.severity)}</span>`;
   return `<span class="chip sev-pending">AI triaging…</span>`;
 }
+// What the resident said: typed text, or the voice transcript / its status
+function msgText(i, empty) {
+  if (i.is_voice) {
+    if (i.transcription_status === "pending") return "🎤 <em>Voice SOS: transcribing…</em>";
+    if (!i.message) return "🎤 <em>Voice SOS (couldn't transcribe: listen to the caller)</em>";
+    return `🎤 ${esc(i.message)}`;
+  }
+  return esc(i.message) || empty;
+}
 function statusChip(i) {
   const colour = { open: "var(--critical)", escalated: "var(--high)", active: "var(--info)",
                    resolved: "var(--low)", closed: "var(--muted)" }[i.status] || "var(--muted)";
@@ -193,7 +206,7 @@ function renderList(newIds) {
                 ${i.id === selectedId ? "selected" : ""} ${newIds.has(i.id) ? "flash" : ""}"
          data-id="${i.id}">
       <div class="row"><strong>#${i.id} · ${esc(i.category)}</strong>${sevChip(i)}</div>
-      <div class="msg muted">${esc(i.message) || "<em>One-tap SOS (no message)</em>"}</div>
+      <div class="msg muted">${msgText(i, "<em>One-tap SOS (no message)</em>")}</div>
       <div class="row muted" style="font-size:12px">
         <span>${esc(i.location)} · ${esc(i.resident_username)}</span>
         <span>${statusChip(i)} L${i.escalation_level} · ${ago(i.created_at)}</span>
@@ -243,7 +256,8 @@ function renderDetail() {
     <div class="row"><h2>#${i.id} · ${esc(i.category)}</h2><span>${sevChip(i)} ${statusChip(i)}</span></div>
     <div class="muted">${esc(i.location)} · resident <strong>${esc(i.resident_username)}</strong>
       · ${ago(i.created_at)} · escalation level ${i.escalation_level}</div>
-    <div class="quote">${esc(i.message) || "<em class='muted'>One-tap SOS, no message</em>"}</div>
+    <div class="quote">${msgText(i, "<em class='muted'>One-tap SOS, no message</em>")}
+      ${i.is_voice && i.transcript_language ? `<div class="muted" style="font-size:12px;margin-top:4px">Whisper transcript · detected ${esc(i.transcript_language)}</div>` : ""}</div>
     ${i.guardian_summary ? `<div class="ai">🤖 <strong>AI triage:</strong> ${esc(i.guardian_summary)}
       <div class="muted" style="font-size:12px;margin-top:4px">via ${esc(i.triage_source)}
       · confidence ${i.triage_confidence != null ? Math.round(i.triage_confidence * 100) + "%" : "n/a"}</div></div>`
@@ -345,15 +359,9 @@ async function refresh() {
 const raiseForm = document.getElementById("raise-form");
 if (raiseForm) raiseForm.addEventListener("submit", async e => {
   e.preventDefault();
-  const btn = raiseForm.querySelector("button"); btn.disabled = true;
+  const btn = raiseForm.querySelector("button[type=submit]"); btn.disabled = true;
   const body = { category: document.getElementById("raise-category").value,
-                 message: document.getElementById("raise-message").value };
-  if (document.getElementById("raise-geo").checked && navigator.geolocation) {
-    // never let GPS delay an SOS by more than 4 s
-    const pos = await new Promise(ok => navigator.geolocation.getCurrentPosition(ok, () => ok(null),
-      { timeout: 4000, maximumAge: 60000 })).catch(() => null);
-    if (pos) { body.latitude = pos.coords.latitude.toFixed(6); body.longitude = pos.coords.longitude.toFixed(6); }
-  }
+                 message: document.getElementById("raise-message").value, ...await position() };
   try {
     const created = await api("/api/incidents/raise/", { method: "POST", body: JSON.stringify(body) });
     selectedId = created.id;
@@ -363,6 +371,58 @@ if (raiseForm) raiseForm.addEventListener("submit", async e => {
   btn.disabled = false;
   await refresh();
 });
+
+async function position() {
+  if (!document.getElementById("raise-geo")?.checked || !navigator.geolocation) return {};
+  // never let GPS delay an SOS by more than 4 s
+  const pos = await new Promise(ok => navigator.geolocation.getCurrentPosition(ok, () => ok(null),
+    { timeout: 4000, maximumAge: 60000 })).catch(() => null);
+  return pos ? { latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) } : {};
+}
+
+// ---- Voice SOS: tap to record, tap again to send (auto-sends after 30 s) ----
+const voiceBtn = document.getElementById("voice-btn");
+if (voiceBtn) {
+  let recorder = null, chunks = [], timer = null, startedAt = 0;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) voiceBtn.style.display = "none";
+  const label = () => voiceBtn.textContent = `⏹ Stop & send (${Math.round((Date.now() - startedAt) / 1000)}s)`;
+
+  voiceBtn.addEventListener("click", async () => {
+    if (recorder) { if (recorder.state === "recording") recorder.stop(); return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { toast("⚠️ Microphone blocked. Allow it, or type your SOS instead."); return; }
+    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg", "audio/mp4"]
+      .find(t => MediaRecorder.isTypeSupported(t)) || "";
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : {});
+    chunks = []; startedAt = Date.now();
+    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+    recorder.onstop = async () => {
+      clearInterval(timer); stream.getTracks().forEach(t => t.stop());
+      voiceBtn.classList.remove("rec"); voiceBtn.disabled = true; voiceBtn.textContent = "Sending…";
+      const mime = (recorder.mimeType || "audio/webm").split(";")[0];
+      const ext = { "audio/ogg": "ogg", "audio/mp4": "m4a" }[mime] || "webm";
+      recorder = null;
+      const form = new FormData();
+      form.append("audio", new Blob(chunks, { type: mime }), `sos.${ext}`);
+      form.append("category", document.getElementById("raise-category").value);
+      Object.entries(await position()).forEach(([k, v]) => form.append(k, v));
+      try {
+        const res = await fetch("/api/incidents/voice/", { method: "POST", body: form,
+          credentials: "same-origin", headers: { "X-CSRFToken": csrf() } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `server error ${res.status}`);
+        selectedId = data.id;
+        toast("🚨 Voice SOS sent. Everyone was alerted; the transcript follows in a few seconds.");
+      } catch (err) { toast("⚠️ " + err.message); }
+      voiceBtn.disabled = false; voiceBtn.textContent = "🎤 Speak";
+      await refresh();
+    };
+    recorder.start(250);
+    voiceBtn.classList.add("rec"); label();
+    timer = setInterval(() => { label(); if (Date.now() - startedAt > 30000 && recorder?.state === "recording") recorder.stop(); }, 500);
+  });
+}
 
 refresh();
 setInterval(refresh, 5000);

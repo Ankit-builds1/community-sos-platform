@@ -1,6 +1,8 @@
+from django.conf import settings
 from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
@@ -28,7 +30,8 @@ class IncidentViewSet(viewsets.ReadOnlyModelViewSet):
         user = self.request.user
         qs = (Incident.objects
               .select_related("resident", "flat__tower", "society", "assigned_responder")
-              .prefetch_related("alerts__recipient"))
+              .prefetch_related("alerts__recipient")
+              .filter(is_sample=False))  # sandbox sample history is for analytics only
         if user.is_staff:
             return qs
         visible = Q(resident=user) | Q(alerts__recipient=user)
@@ -44,6 +47,33 @@ class IncidentViewSet(viewsets.ReadOnlyModelViewSet):
         data = RaiseSOSSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         incident = raise_sos(request.user, **data.validated_data)
+        return Response(IncidentSerializer(incident).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="voice",
+            parser_classes=[MultiPartParser, FormParser],
+            throttle_classes=[SOSRaiseThrottle])
+    def voice(self, request):
+        """POST /api/incidents/voice/  multipart: audio (required), category, latitude,
+        longitude. Alerts go out immediately; the recording is transcribed afterwards."""
+        from .voice import ALLOWED_TYPES
+
+        audio = request.FILES.get("audio")
+        if audio is None:
+            return Response({"detail": "Send the recording as the 'audio' file."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if audio.size > settings.VOICE_MAX_BYTES:
+            return Response({"detail": "Recording too long (max about 60 seconds)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        ctype = (audio.content_type or "").split(";")[0].strip().lower()
+        if ctype and ctype not in ALLOWED_TYPES:
+            return Response({"detail": f"Unsupported audio type: {ctype}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        fields = RaiseSOSSerializer(data={k: request.data.get(k) for k in
+                                          ("category", "latitude", "longitude")
+                                          if request.data.get(k) not in (None, "")})
+        fields.is_valid(raise_exception=True)
+        incident = raise_sos(request.user, **fields.validated_data,
+                             voice_audio=(audio.name or "sos.webm", audio.read()))
         return Response(IncidentSerializer(incident).data, status=status.HTTP_201_CREATED)
 
     def _run(self, func, request):

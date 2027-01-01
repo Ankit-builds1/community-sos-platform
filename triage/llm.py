@@ -83,5 +83,8 @@ def llm_triage(message: str, category_hint: str) -> TriageResult:
                            model, models[index + 1])
             continue
         data = json.loads(response.choices[0].message.content)
-        data.update({"source": "llm", "model": model})
+        usage = getattr(response, "usage", None)
+        data.update({"source": "llm", "model": model,
+                     "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+                     "completion_tokens": getattr(usage, "completion_tokens", 0) or 0})
         return TriageResult.model_validate(data)  # raises if the shape is wrong
