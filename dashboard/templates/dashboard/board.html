@@ -290,8 +290,11 @@ function renderMap(sel) {
   if (!map) {
     mapEl = document.createElement("div"); mapEl.id = "map"; slot.appendChild(mapEl);
     map = L.map(mapEl, { scrollWheelZoom: false });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    // CARTO dark basemap (OpenStreetMap data): free, no key, allowed for apps.
+    // The osm.org tile servers block app traffic, so they are not used.
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+      { maxZoom: 19, subdomains: "abcd",
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>' }).addTo(map);
     pins = L.layerGroup().addTo(map);
   } else { slot.appendChild(mapEl); }
   pins.clearLayers();
